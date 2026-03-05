@@ -1,7 +1,7 @@
-//! Infrastructure layer — concrete implementations of application ports.
+//! Camada de infraestrutura — implementações concretas dos ports da aplicação.
 //!
-//! This layer depends on third-party crates and OS APIs.
-//! It must NOT be imported by the domain layer (dependency inversion).
+//! Esta camada depende de crates de terceiros e APIs do SO.
+//! NÃO deve ser importada pela camada de domínio (inversão de dependência).
 
 pub mod anti_debug;
 pub mod api_client;

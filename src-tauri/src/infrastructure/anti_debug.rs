@@ -206,6 +206,24 @@ fn windows_debugger_check() -> bool {
 }
 
 // ---------------------------------------------------------------------------
+// Testes
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_debugger_present_false_em_execucao_normal() {
+        // Em execução normal de testes (sem debugger attached),
+        // a função deve retornar false.
+        // Se este teste for executado com um debugger (ex: rust-lldb),
+        // pode retornar true — o que é o comportamento correto.
+        assert!(!is_debugger_present());
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Linux — /proc/self/status → TracerPid
 // ---------------------------------------------------------------------------
 

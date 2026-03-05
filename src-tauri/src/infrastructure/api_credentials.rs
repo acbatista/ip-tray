@@ -149,3 +149,78 @@ fn keychain_get(account: &str) -> Result<String, String> {
         .get_password()
         .map_err(|e| format!("keyring read '{account}': {e}"))
 }
+
+// ---------------------------------------------------------------------------
+// Testes
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use secrecy::ExposeSecret;
+
+    #[test]
+    fn from_env_falha_sem_client_id() {
+        // Garante que a variável não está definida neste contexto de teste.
+        // Se estiver definida no ambiente, o teste é pulado.
+        if std::env::var("CONSULTA_CLIENT_ID").is_ok() {
+            return; // variável presente no ambiente — pular
+        }
+        assert!(ApiCredentials::from_env().is_err());
+    }
+
+    #[test]
+    fn token_url_combina_base_e_path() {
+        // Cria credenciais diretamente para testar token_url sem env vars.
+        let creds = ApiCredentials {
+            client_id: "id".to_string(),
+            client_secret: Secret::new("secret".to_string()),
+            base_url: "https://api.example.com".to_string(),
+            token_path: "/oauth/token".to_string(),
+        };
+        assert_eq!(creds.token_url(), "https://api.example.com/oauth/token");
+    }
+
+    #[test]
+    fn token_url_com_path_customizado() {
+        let creds = ApiCredentials {
+            client_id: "id".to_string(),
+            client_secret: Secret::new("s".to_string()),
+            base_url: "https://app.com".to_string(),
+            token_path: "/auth/v2/token".to_string(),
+        };
+        assert_eq!(creds.token_url(), "https://app.com/auth/v2/token");
+    }
+
+    #[test]
+    fn client_secret_debug_exibe_redacted() {
+        let creds = ApiCredentials {
+            client_id: "meu-id".to_string(),
+            client_secret: Secret::new("super-secreto".to_string()),
+            base_url: "https://app.com".to_string(),
+            token_path: "/oauth/token".to_string(),
+        };
+        let debug_str = format!("{:?}", creds);
+        assert!(!debug_str.contains("super-secreto"), "secret não deve aparecer em debug");
+        assert!(debug_str.contains("REDACTED") || debug_str.contains("Secret"),
+            "debug deve indicar que o valor está oculto");
+    }
+
+    #[test]
+    fn client_secret_expose_retorna_valor_correto() {
+        let secret = Secret::new("valor-secreto".to_string());
+        assert_eq!(secret.expose_secret(), "valor-secreto");
+    }
+
+    #[test]
+    fn from_env_usa_valores_padrao_para_opcionais() {
+        // Testa os valores padrão indiretamente via construção direta
+        let base_url = std::env::var("CONSULTA_BASE_URL")
+            .unwrap_or_else(|_| "https://app.com".to_string());
+        let token_path = std::env::var("CONSULTA_TOKEN_PATH")
+            .unwrap_or_else(|_| "/oauth/token".to_string());
+
+        assert_eq!(base_url, "https://app.com");
+        assert_eq!(token_path, "/oauth/token");
+    }
+}

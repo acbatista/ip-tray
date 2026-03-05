@@ -1,192 +1,222 @@
-# Architecture Document — IPTray
+# Documento de Arquitetura — IPTray
 
-**Version:** 1.0
-**Status:** Active
-**Last updated:** 2026-03-04
-**Author:** Architecture & Solution Design
-
----
-
-## 1. Overview
-
-IPTray is a lightweight, cross-platform system tray application that continuously monitors and displays the host machine's active local IP address. It is implemented in Rust using the Tauri 2 framework.
-
-### Goals
-
-| Goal | Description |
-|------|-------------|
-| G-01 | Run unobtrusively as a tray icon on macOS, Windows, and Linux |
-| G-02 | Display the primary local IP address at a glance (tooltip + macOS title) |
-| G-03 | Allow the user to copy the IP to the clipboard via the tray menu |
-| G-04 | Refresh the IP automatically every 30 seconds and on demand |
-| G-05 | Ship a single binary with no runtime dependencies |
-
-### Non-Goals
-
-- Remote or public IP detection
-- VPN tunnel awareness
-- Network traffic monitoring
-- Settings persistence / configuration UI
+**Versão:** 1.1
+**Status:** Ativo
+**Última atualização:** 2026-03-04
+**Autor:** Arquitetura e Design de Solução
 
 ---
 
-## 2. Quality Attributes (Architecture Drivers)
+## 1. Visão Geral
 
-| ID | Attribute | Scenario | Measure |
-|----|-----------|----------|---------|
-| QA-01 | **Portability** | Must run on macOS 12+, Windows 10+, and Ubuntu 22.04+ | Single codebase; CI confirms all three targets |
-| QA-02 | **Performance** | IP refresh must not block the UI thread | Async background task; tray update on main thread |
-| QA-03 | **Reliability** | App must not crash on network changes | Graceful error handling; last-known IP preserved on failure |
-| QA-04 | **Maintainability** | New IP sources or display targets can be added with zero changes to other layers | Dependency Inversion via `IpRepository` trait |
-| QA-05 | **Binary size** | Release binary ≤ 5 MB | `opt-level = "z"`, LTO, `strip = true` |
+O IPTray é uma aplicação de system tray leve e multiplataforma que monitora e
+exibe continuamente o endereço IP local ativo da máquina host. Implementada em
+Rust utilizando o framework Tauri 2.
+
+### Objetivos
+
+| Objetivo | Descrição |
+|----------|-----------|
+| G-01 | Executar de forma discreta como ícone de tray no macOS, Windows e Linux |
+| G-02 | Exibir o endereço IP local primário de relance (tooltip + título macOS) |
+| G-03 | Permitir que o usuário copie o IP para a área de transferência via menu do tray |
+| G-04 | Atualizar o IP automaticamente a cada 30 segundos e sob demanda |
+| G-05 | Distribuir um único binário sem dependências de runtime |
+
+### Não-Objetivos
+
+- Detecção de IP remoto ou público
+- Consciência de túnel VPN
+- Monitoramento de tráfego de rede
+- Persistência de configurações / interface de configuração
 
 ---
 
-## 3. Architectural Style
+## 2. Atributos de Qualidade (Drivers Arquiteturais)
 
-**Clean Architecture** (onion/hexagonal variant) with four concentric layers:
+| ID | Atributo | Cenário | Medida |
+|----|----------|---------|--------|
+| QA-01 | **Portabilidade** | Deve rodar em macOS 12+, Windows 10+ e Ubuntu 22.04+ | Único codebase; CI confirma os três targets |
+| QA-02 | **Desempenho** | O refresh do IP não deve bloquear a thread de UI | Task assíncrona em background; atualização do tray na thread principal |
+| QA-03 | **Confiabilidade** | O app não deve travar em mudanças de rede | Tratamento gracioso de erros; último IP conhecido preservado em falhas |
+| QA-04 | **Manutenibilidade** | Novas fontes de IP ou targets de exibição podem ser adicionados sem alterar outras camadas | Inversão de Dependência via trait `IpRepository` |
+| QA-05 | **Tamanho do binário** | Binário de release ≤ 5 MB | `opt-level = "z"`, LTO, `strip = true` |
+
+---
+
+## 3. Estilo Arquitetural
+
+**Clean Architecture** (variante onion/hexagonal) com quatro camadas concêntricas:
 
 ```
 ┌─────────────────────────────────────────┐
-│           Presentation Layer            │  ← Tauri tray, menus, clipboard
+│         Camada de Apresentação          │  ← Tray Tauri, menus, área de transferência
 ├─────────────────────────────────────────┤
-│          Application Layer              │  ← Use-case orchestration
+│          Camada de Aplicação            │  ← Orquestração de casos de uso
 ├─────────────────────────────────────────┤
-│           Domain Layer                  │  ← Value objects, domain errors
+│           Camada de Domínio             │  ← Objetos de valor, erros de domínio
 ├─────────────────────────────────────────┤
-│         Infrastructure Layer            │  ← OS network APIs (local-ip-address)
+│        Camada de Infraestrutura         │  ← APIs de rede do SO (local-ip-address)
 └─────────────────────────────────────────┘
 ```
 
-Dependency arrows point **inward only**. The domain layer has zero dependencies on any other layer or external crate.
+As setas de dependência apontam **somente para dentro**. A camada de domínio
+não possui dependências de nenhuma outra camada ou crate externo.
 
 ---
 
-## 4. Component Diagram
+## 4. Diagrama de Componentes
 
 ```
 src-tauri/src/
 │
-├── main.rs                        Entry point (OS subsystem directive)
-├── lib.rs                         Composition root — wires all layers
+├── main.rs                        Ponto de entrada (diretiva de subsistema do SO)
+├── lib.rs                         Raiz de composição — conecta todas as camadas
 │
 ├── domain/
-│   ├── ip_address.rs              IpAddressInfo (value object)
-│   └── error.rs                   DomainError (typed errors)
+│   ├── ip_address.rs              IpAddressInfo (objeto de valor)
+│   ├── consulta.rs                ConsultaResult (objeto de valor da API)
+│   └── error.rs                   DomainError (erros tipados)
 │
 ├── application/
-│   └── ip_service.rs              IpService + IpRepository trait (port)
+│   ├── ip_service.rs              IpService + trait IpRepository (port)
+│   └── consulta_service.rs        ConsultaService + trait ConsultaRepository (port)
 │
 ├── infrastructure/
-│   └── network_repository.rs      LocalNetworkRepository (adapter)
+│   ├── network_repository.rs      LocalNetworkRepository (adaptador)
+│   ├── api_credentials.rs         ApiCredentials (OS Keychain + env vars)
+│   ├── api_client.rs              ApiClient (OAuth 2.0 + cache de token)
+│   ├── api_consulta_repository.rs ApiConsultaRepository (adaptador HTTP)
+│   └── anti_debug.rs              Proteção anti-debug (Camada 1 de segurança)
 │
 └── presentation/
-    └── tray_manager.rs            TrayManager (Tauri tray + menu)
+    └── tray_manager.rs            TrayManager (tray Tauri + menu)
 ```
 
 ---
 
-## 5. Runtime View
+## 5. Visão de Runtime
 
-### 5.1 Startup Sequence
+### 5.1 Sequência de Inicialização
 
 ```
 main()
   └─▶ lib::run()
+        ├─▶ Anti-debug watchdog (Camada 1)
         └─▶ tauri::Builder::setup()
-              ├─▶ LocalNetworkRepository::new()     [infra]
-              ├─▶ IpService::new(repository)        [app]
-              ├─▶ app.manage(service)               [state]
-              ├─▶ TrayManager::build(app, service)  [presentation]
-              └─▶ start_refresh_task(app, service)  [async loop]
+              ├─▶ LocalNetworkRepository::new()         [infra]
+              ├─▶ IpService::new(repository)            [app]
+              ├─▶ app.manage(service)                   [estado]
+              ├─▶ setup_consulta_service(app)           [opcional]
+              ├─▶ TrayManager::build(app, service)      [apresentação]
+              └─▶ start_refresh_task(app, service)      [loop assíncrono]
 ```
 
-### 5.2 Refresh Loop
+### 5.2 Loop de Refresh
 
 ```
-Every 30 s (+ immediate on start):
-  tokio::interval tick
+A cada 30 s (+ imediatamente no início):
+  tick tokio::interval
     └─▶ IpService::refresh()
-          └─▶ IpRepository::fetch_addresses()    [OS syscall]
+          └─▶ IpRepository::fetch_addresses()    [syscall do SO]
                 └─▶ list_afinet_netifas()
-          └─▶ RwLock::write() → update cache
-    └─▶ TrayManager::update_display(addresses)
+          └─▶ RwLock::write() → atualizar cache
+    └─▶ TrayManager::update_display(enderecos)
           ├─▶ tray.set_tooltip(...)
-          ├─▶ tray.set_title(...)   [macOS only]
-          └─▶ tray.set_menu(rebuilt menu)
+          ├─▶ tray.set_title(...)   [somente macOS]
+          └─▶ tray.set_menu(menu reconstruído)
 ```
 
-### 5.3 User Interaction: "Refresh" menu item
+### 5.3 Interação do Usuário: item "Refresh"
 
 ```
-User clicks "Refresh"
+Usuário clica em "Refresh"
   └─▶ TrayManager::handle_menu_event("refresh")
-        └─▶ async task: IpService::refresh()
+        └─▶ task assíncrona: IpService::refresh()
               └─▶ TrayManager::update_display(...)
 ```
 
-### 5.4 User Interaction: "Copy IP" menu item
+### 5.4 Interação do Usuário: item "Copiar IP"
 
 ```
-User clicks "Copy IP"
+Usuário clica em "Copy IP"
   └─▶ TrayManager::handle_menu_event("copy_ip")
-        └─▶ async task: IpService::get_primary_address()
+        └─▶ task assíncrona: IpService::get_primary_address()
               └─▶ arboard::Clipboard::set_text(ip)
 ```
 
----
+### 5.5 Interação do Usuário: item "Consultar API"
 
-## 6. Technology Stack
-
-| Concern | Technology | Rationale |
-|---------|------------|-----------|
-| Language | Rust 1.77+ | Memory safety, zero-cost abstractions, single binary output |
-| Framework | Tauri 2 | Cross-platform native tray, minimal overhead vs Electron |
-| IP detection | `local-ip-address 0.6` | Thin wrapper over OS getifaddrs / GetAdaptersAddresses |
-| Async runtime | Tokio (via Tauri) | Scheduled refresh without blocking the event loop |
-| Clipboard | `arboard 3` | Pure Rust, cross-platform, no C deps on Windows |
-| Error handling | `thiserror 2` | Zero-cost derive macros for typed errors |
-| Logging | `log` + `env_logger` | Standard Rust logging facade |
+```
+Usuário clica em "Consultar API"
+  └─▶ TrayManager::handle_menu_event("consultar_api")
+        └─▶ task assíncrona: ConsultaService::consultar()
+              ├─▶ ApiClient::bearer_token()    [OAuth 2.0]
+              └─▶ GET /api/v1/consulta
+        └─▶ TrayManager::update_display(...) [exibe resultado]
+```
 
 ---
 
-## 7. Deployment View
+## 6. Stack Tecnológico
 
-### Build Matrix
+| Responsabilidade | Tecnologia | Justificativa |
+|-----------------|------------|---------------|
+| Linguagem | Rust 1.77+ | Segurança de memória, abstrações de custo zero, binário único |
+| Framework | Tauri 2 | Tray nativo multiplataforma, overhead mínimo vs Electron |
+| Detecção de IP | `local-ip-address 0.6` | Wrapper fino sobre getifaddrs / GetAdaptersAddresses do SO |
+| Runtime assíncrono | Tokio (via Tauri) | Refresh agendado sem bloquear o event loop |
+| Área de transferência | `arboard 3` | Pure Rust, multiplataforma, sem deps C no Windows |
+| Tratamento de erros | `thiserror 2` | Derive macros de custo zero para erros tipados |
+| Logging | `log` + `env_logger` | Facade de logging padrão do Rust |
+| Cliente HTTP | `reqwest 0.12` | Async, rustls (sem OpenSSL), suporte a JSON |
+| Segurança de memória | `secrecy 0.8` + `zeroize 1` | Zeroize de secrets no drop, Debug redacted |
+| OS Keychain | `keyring 3` | Abstração multiplataforma do cofre nativo do SO |
 
-| OS | Architecture | Bundle format |
-|----|--------------|---------------|
+---
+
+## 7. Visão de Implantação
+
+### Matriz de Build
+
+| SO | Arquitetura | Formato do pacote |
+|----|-------------|-------------------|
 | macOS | arm64 / x86_64 | `.app`, `.dmg` |
 | Windows | x86_64 | `.msi`, `.exe` (NSIS) |
 | Linux | x86_64 | `.deb`, `.rpm`, `.AppImage` |
 
-### Linux Runtime Dependency
+### Dependência de Runtime no Linux
 
-Linux system tray support requires `libayatana-appindicator3-1` (or the older `libappindicator3-1`). This is declared in the `.deb` package dependencies automatically by Tauri.
+O suporte ao system tray no Linux requer `libayatana-appindicator3-1`
+(ou o mais antigo `libappindicator3-1`). Esta dependência é declarada
+automaticamente pelo Tauri nas dependências do pacote `.deb`.
 
 ---
 
-## 8. Security Considerations
+## 8. Considerações de Segurança
 
-| Threat | Mitigation |
+| Ameaça | Mitigação |
 |--------|-----------|
-| IP address disclosure | Information displayed only to the local user via OS tray; no network transmission |
-| Clipboard leakage | Clipboard write is user-initiated (explicit "Copy IP" action) |
-| Supply chain | `Cargo.lock` is committed; CI uses pinned action versions |
-| Privilege escalation | Application requests no elevated permissions; reads only the network interface table |
+| Divulgação do endereço IP | Informação exibida apenas ao usuário local via tray do SO; sem transmissão de rede |
+| Vazamento via área de transferência | Escrita na área de transferência é iniciada pelo usuário (ação explícita "Copy IP") |
+| Supply chain | `Cargo.lock` commitado; CI usa versões de actions fixadas |
+| Escalada de privilégios | Aplicação não solicita permissões elevadas; lê apenas a tabela de interfaces de rede |
+| Inspeção de secrets em memória | Camada 1: anti-debug watchdog; Camada 2: OS Keychain + zeroize automático |
+| Credentials em disco | Armazenadas no OS Keychain, nunca em arquivos de texto ou variáveis de ambiente |
 
 ---
 
-## 9. ADR Index
+## 9. Índice de ADRs
 
-| ADR | Title | Status |
-|-----|-------|--------|
-| [ADR-001](ADR/ADR-001-technology-selection.md) | Technology Selection | Accepted |
-| [ADR-002](ADR/ADR-002-ip-detection-strategy.md) | IP Detection Strategy | Accepted |
-| [ADR-003](ADR/ADR-003-tray-update-mechanism.md) | Tray Update Mechanism | Accepted |
+| ADR | Título | Status |
+|-----|--------|--------|
+| [ADR-001](ADR/ADR-001-technology-selection.md) | Seleção de Tecnologia | Aceito |
+| [ADR-002](ADR/ADR-002-ip-detection-strategy.md) | Estratégia de Detecção de IP | Aceito |
+| [ADR-003](ADR/ADR-003-tray-update-mechanism.md) | Mecanismo de Atualização do Tray | Aceito |
+| [ADR-004](ADR/ADR-004-security-hardening.md) | Hardening de Segurança | Aceito |
 
 ---
 
-## 10. Diagrams
+## 10. Diagramas
 
-- [C4 Context Diagram](diagrams/c4-context.md)
+- [Diagrama C4](diagrams/c4-context.md)

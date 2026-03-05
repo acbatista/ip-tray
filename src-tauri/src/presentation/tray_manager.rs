@@ -1,12 +1,12 @@
-//! `TrayManager` — owns the lifecycle of the system tray icon and its menu.
+//! `TrayManager` — gerencia o ciclo de vida do ícone do tray e seu menu.
 //!
-//! Design decisions (see ADR-003):
-//!  - Menu items are rebuilt on every IP change to keep code simple and avoid
-//!    holding mutable references to individual `MenuItem` handles across tasks.
-//!  - The tooltip is always updated regardless of the OS.
-//!  - On macOS the IP string is also shown as the tray title (next to the icon)
-//!    via a `#[cfg(target_os = "macos")]` branch.
-//!  - Clipboard access uses `arboard`, which works on all three platforms.
+//! Decisões de design (ver ADR-003):
+//!  - Os itens do menu são reconstruídos a cada mudança de IP para manter o
+//!    código simples e evitar referências mutáveis a handles de `MenuItem` entre tasks.
+//!  - O tooltip é sempre atualizado independentemente do SO.
+//!  - No macOS o IP também é exibido como título do tray (ao lado do ícone)
+//!    via branch `#[cfg(target_os = "macos")]`.
+//!  - Acesso à área de transferência usa `arboard`, compatível com as três plataformas.
 
 use std::sync::Arc;
 

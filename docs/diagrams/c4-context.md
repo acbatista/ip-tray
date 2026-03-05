@@ -1,77 +1,98 @@
-# C4 Diagrams — IPTray
+# Diagramas C4 — IPTray
 
-## Level 1: System Context
+## Nível 1: Contexto do Sistema
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│                     System Context                      │
+│                   Contexto do Sistema                   │
 └─────────────────────────────────────────────────────────┘
 
          ┌──────────┐
-         │   User   │
+         │ Usuário  │
          └────┬─────┘
-              │  Views IP in tray
-              │  Clicks menu items
+              │  Visualiza IP no tray
+              │  Clica nos itens do menu
               ▼
     ┌─────────────────┐
-    │    IPTray App   │   Rust + Tauri 2
-    │  (System Tray)  │
+    │  Aplicação      │   Rust + Tauri 2
+    │  IPTray (Tray)  │
     └────────┬────────┘
-             │  Reads network interfaces
+             │  Lê interfaces de rede
+             │  Consulta API externa (opcional)
              ▼
-    ┌─────────────────┐
-    │  Host OS Network│   macOS / Windows / Linux
-    │  Stack          │   (getifaddrs / GetAdaptersAddresses)
-    └─────────────────┘
+    ┌─────────────────┐        ┌─────────────────────┐
+    │  Rede do SO     │        │  API Externa        │
+    │  (Host OS)      │        │  app.com/api/v1/    │
+    │  macOS/Win/Linux│        │  consulta           │
+    └─────────────────┘        └─────────────────────┘
 ```
 
 ---
 
-## Level 2: Container Diagram
+## Nível 2: Diagrama de Containers
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│                        IPTray Process                        │
+│                      Processo IPTray                         │
 │                                                              │
 │  ┌─────────────┐    ┌─────────────┐    ┌──────────────────┐ │
-│  │  Background │    │  App State  │    │  Tauri Event     │ │
-│  │  Async Task │───▶│  (IpService)│◀───│  Loop            │ │
-│  │  (tokio)    │    │  RwLock<>   │    │  (main thread)   │ │
+│  │  Task Back- │    │  Estado App │    │  Event Loop      │ │
+│  │  ground     │───▶│  (IpService)│◀───│  Tauri           │ │
+│  │  (tokio)    │    │  RwLock<>   │    │  (thread principal)│ │
 │  └──────┬──────┘    └─────────────┘    └────────┬─────────┘ │
 │         │                                        │           │
 │         │ fetch_addresses()                      │ on_menu_  │
 │         ▼                                        │ event()   │
 │  ┌─────────────────────┐                         │           │
 │  │ LocalNetworkRepo    │                         ▼           │
-│  │ (infrastructure)    │              ┌──────────────────┐   │
+│  │ (infraestrutura)    │              ┌──────────────────┐   │
 │  └──────────┬──────────┘              │  TrayManager     │   │
-│             │                         │  (presentation)  │   │
+│             │                         │  (apresentação)  │   │
 │             │ list_afinet_netifas()   └──────────────────┘   │
 │             ▼                                                 │
-│  ┌─────────────────────┐                                     │
-│  │  OS Network APIs    │                                     │
-│  └─────────────────────┘                                     │
+│  ┌─────────────────────┐    ┌──────────────────────────────┐ │
+│  │  APIs de Rede do SO │    │  ApiClient (OAuth 2.0)       │ │
+│  └─────────────────────┘    │  ConsultaService             │ │
+│                              │  OS Keychain                 │ │
+│                              └──────────────────────────────┘ │
 └──────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Level 3: Component Diagram (Rust modules)
+## Nível 3: Diagrama de Componentes (módulos Rust)
 
 ```
-lib.rs  (Composition Root)
+lib.rs  (Raiz de Composição)
   │
-  ├── domain::IpAddressInfo         ← Value Object
-  ├── domain::DomainError           ← Typed error
+  ├── domain::IpAddressInfo         ← Objeto de Valor
+  ├── domain::ConsultaResult        ← Objeto de Valor (resposta da API)
+  ├── domain::DomainError           ← Erro tipado
   │
   ├── application::IpRepository     ← Port (trait)
-  ├── application::IpService        ← Use-case coordinator
-  │       └── Arc<RwLock<State>>
+  ├── application::IpService        ← Coordenador de caso de uso
+  │       └── Arc<RwLock<Estado>>
   │
-  ├── infrastructure::LocalNetworkRepository   ← Adapter
+  ├── application::ConsultaRepository ← Port (trait)
+  ├── application::ConsultaService    ← Coordenador de caso de uso
+  │       └── Arc<RwLock<Estado>> + Mutex<label>
+  │
+  ├── infrastructure::LocalNetworkRepository  ← Adaptador
   │       └── local_ip_address::list_afinet_netifas()
   │
-  └── presentation::TrayManager     ← Tray UI adapter
+  ├── infrastructure::ApiClient              ← Cliente HTTP autenticado
+  │       └── OAuth 2.0 Client Credentials + cache de token
+  │
+  ├── infrastructure::ApiConsultaRepository  ← Adaptador HTTP
+  │       └── GET /api/v1/consulta
+  │
+  ├── infrastructure::ApiCredentials         ← Configuração segura
+  │       └── OS Keychain + Secret<String>
+  │
+  ├── infrastructure::anti_debug             ← Segurança Camada 1
+  │       └── sysctl / IsDebuggerPresent / /proc/self/status
+  │
+  └── presentation::TrayManager     ← Adaptador de UI do tray
           ├── TrayIconBuilder (Tauri 2)
           ├── Menu / MenuItem
           └── arboard::Clipboard
@@ -79,24 +100,39 @@ lib.rs  (Composition Root)
 
 ---
 
-## Level 4: Code (key data flows)
+## Nível 4: Código (fluxos de dados principais)
 
-### IP refresh flow
+### Fluxo de refresh do IP
 
 ```rust
-// Background task (every 30 s)
+// Task em background (a cada 30 s)
 IpService::refresh()
-  -> IpRepository::fetch_addresses()          // sync OS call
-  -> list_afinet_netifas()                    // FFI → OS
+  -> IpRepository::fetch_addresses()          // chamada síncrona ao SO
+  -> list_afinet_netifas()                    // FFI → SO
   <- Vec<(String, IpAddr)>
-  -> filter + sort
+  -> filtrar + ordenar
   <- Vec<IpAddressInfo>
-  -> RwLock::write() update cache
+  -> RwLock::write() atualiza cache
   <- Ok(Vec<IpAddressInfo>)
 
-TrayManager::update_display(app, &addresses)
+TrayManager::update_display(app, &enderecos)
   -> tray.set_tooltip("IPTray\nIP: 192.168.1.100")
-  -> tray.set_title("192.168.1.100")   // macOS only
+  -> tray.set_title("192.168.1.100")    // somente macOS
   -> build_menu(app, "192.168.1.100 (en0)")
-  -> tray.set_menu(new_menu)
+  -> tray.set_menu(novo_menu)
+```
+
+### Fluxo de consulta à API
+
+```rust
+// Usuário clica em "Consultar API"
+ConsultaService::consultar()
+  -> ApiClient::bearer_token()
+       -> keyring::Entry::get_password()      // lê secret do OS Keychain
+       -> POST /oauth/token                   // obtém access_token
+       <- Secret<String> (zeroize no drop)
+  -> GET /api/v1/consulta
+       -> Authorization: Bearer <token>
+  <- ConsultaResult { success, data, message }
+  -> Secret<String>::zeroize()               // token zerado na memória
 ```

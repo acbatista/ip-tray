@@ -1,8 +1,8 @@
-//! IPTray — application entry point and composition root.
+//! IPTray — ponto de entrada e raiz de composição da aplicação.
 //!
-//! This module wires together all layers (domain, application, infrastructure,
-//! presentation) following the Dependency Inversion Principle: high-level
-//! modules depend on abstractions, not on concrete implementations.
+//! Este módulo conecta todas as camadas (domínio, aplicação, infraestrutura,
+//! apresentação) seguindo o Princípio de Inversão de Dependência: módulos
+//! de alto nível dependem de abstrações, não de implementações concretas.
 
 mod application;
 mod domain;
@@ -18,14 +18,14 @@ use application::{ConsultaService, IpService};
 use infrastructure::{ApiClient, ApiConsultaRepository, ApiCredentials, LocalNetworkRepository};
 use presentation::TrayManager;
 
-/// Application bootstrap interval — how often the IP is refreshed.
+/// Intervalo de atualização da aplicação — frequência de refresh do IP.
 const REFRESH_INTERVAL_SECS: u64 = 30;
 
-/// Composition root: builds the dependency graph and starts all subsystems.
+/// Raiz de composição: constrói o grafo de dependências e inicia todos os subsistemas.
 pub fn run() {
-    // --- Security: Camada 1 — Anti-debug ---
-    // Must run before any other initialisation so no sensitive data is loaded
-    // before the environment is verified as safe.
+    // --- Segurança: Camada 1 — Anti-debug ---
+    // Deve ser executado antes de qualquer outra inicialização para que nenhum
+    // dado sensível seja carregado antes de o ambiente ser verificado como seguro.
     infrastructure::require_release_build();
     infrastructure::start_anti_debug_watchdog();
 
@@ -40,36 +40,36 @@ pub fn run() {
         .expect("fatal: could not start IPTray");
 }
 
-/// Wires the dependency graph and starts the background refresh loop.
+/// Conecta o grafo de dependências e inicia o loop de refresh em background.
 fn setup(app: &AppHandle) -> tauri::Result<()> {
-    // --- Infrastructure: local network ---
+    // --- Infraestrutura: rede local ---
     let repository = Arc::new(LocalNetworkRepository::new());
 
-    // --- Application: IP service ---
+    // --- Aplicação: serviço de IP ---
     let service = IpService::new(repository);
 
-    // --- State registration (makes the service available to event handlers) ---
+    // --- Registro de estado (disponibiliza o serviço para os handlers de eventos) ---
     app.manage(service.clone());
 
-    // --- Infrastructure + Application: consulta API (optional) ---
-    // The feature is enabled only when the required environment variables are
-    // present.  Missing credentials are non-fatal: the app continues to work
-    // as a plain local-IP tray.
+    // --- Infraestrutura + Aplicação: API de consulta (opcional) ---
+    // A feature é habilitada somente quando as variáveis de ambiente necessárias
+    // estão presentes. Credenciais ausentes não são fatais: o app continua
+    // funcionando como um tray de IP local simples.
     setup_consulta_service(app);
 
-    // --- Presentation ---
+    // --- Apresentação ---
     TrayManager::build(app, service.clone())?;
 
-    // --- Background refresh task ---
+    // --- Task de refresh em background ---
     start_refresh_task(app.clone(), service);
 
     Ok(())
 }
 
-/// Initialises the consulta API service if credentials are available.
+/// Inicializa o serviço da API de consulta se as credenciais estiverem disponíveis.
 ///
-/// Registers the service as managed Tauri state so the presentation layer can
-/// retrieve it via `app.try_state::<Arc<ConsultaService>>()`.
+/// Registra o serviço como estado gerenciado do Tauri para que a camada de
+/// apresentação possa recuperá-lo via `app.try_state::<Arc<ConsultaService>>()`.
 fn setup_consulta_service(app: &AppHandle) {
     match ApiCredentials::from_keychain_or_env() {
         Ok(credentials) => {
@@ -81,16 +81,16 @@ fn setup_consulta_service(app: &AppHandle) {
         }
         Err(reason) => {
             log::info!(
-                "Consulta API service disabled: {}. \
-                 Set CONSULTA_CLIENT_ID and CONSULTA_CLIENT_SECRET to enable it.",
+                "Serviço da API de consulta desabilitado: {}. \
+                 Defina CONSULTA_CLIENT_ID e CONSULTA_CLIENT_SECRET para habilitá-lo.",
                 reason
             );
         }
     }
 }
 
-/// Spawns a background task that periodically fetches the local IP and
-/// propagates the result to the tray presentation layer.
+/// Inicia uma task em background que busca periodicamente o IP local e
+/// propaga o resultado para a camada de apresentação do tray.
 fn start_refresh_task(app: AppHandle, service: Arc<IpService>) {
     tauri::async_runtime::spawn(async move {
         // Perform an immediate refresh before the first scheduled tick.

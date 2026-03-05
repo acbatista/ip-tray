@@ -1,22 +1,22 @@
-# ADR-001 — Technology Selection
+# ADR-001 — Seleção de Tecnologia
 
-**Date:** 2026-03-04
-**Status:** Accepted
-**Deciders:** Architecture team
+**Data:** 2026-03-04
+**Status:** Aceito
+**Decisores:** Time de Arquitetura
 
 ---
 
-## Context
+## Contexto
 
-We need a cross-platform system tray application that:
-- Runs on macOS, Windows, and Linux with a single codebase
-- Has a minimal footprint (memory, CPU, binary size)
-- Has a sustainable maintenance profile
+Precisamos de uma aplicação de system tray multiplataforma que:
+- Rode em macOS, Windows e Linux com um único codebase
+- Tenha footprint mínimo (memória, CPU, tamanho do binário)
+- Tenha um perfil de manutenção sustentável
 
-Candidates evaluated:
+Candidatos avaliados:
 
-| Option | Language | Framework | Binary size | Memory |
-|--------|----------|-----------|-------------|--------|
+| Opção | Linguagem | Framework | Tamanho do binário | Memória |
+|-------|-----------|-----------|-------------------|---------|
 | A | TypeScript | Electron | ~120 MB | ~150 MB |
 | B | Go | systray | ~8 MB | ~12 MB |
 | C | Rust | Tauri 2 | ~4 MB | ~8 MB |
@@ -24,44 +24,47 @@ Candidates evaluated:
 
 ---
 
-## Decision
+## Decisão
 
-**Option C — Rust + Tauri 2** was selected.
+**Opção C — Rust + Tauri 2** foi selecionada.
 
 ---
 
-## Rationale
+## Justificativa
 
 ### Rust
 
-- Memory safety guarantees without a garbage collector
-- Zero-cost abstractions enable idiomatic high-level code at C-level performance
-- Rich ecosystem: `local-ip-address`, `arboard`, `thiserror` all have pure-Rust cross-platform implementations
-- Single statically-linked binary (no runtime to ship)
-- `cargo` provides deterministic, reproducible builds
+- Garantias de segurança de memória sem coletor de lixo
+- Abstrações de custo zero permitem código de alto nível idiomático com desempenho de nível C
+- Ecossistema rico: `local-ip-address`, `arboard`, `thiserror` possuem implementações pure Rust multiplataforma
+- Binário único com link estático (sem runtime para distribuir)
+- `cargo` oferece builds determinísticos e reproduzíveis
 
 ### Tauri 2
 
-- Native system tray API that delegates to OS primitives:
+- API de system tray nativa que delega para primitivos do SO:
   - macOS: `NSStatusItem`
   - Windows: `Shell_NotifyIcon`
   - Linux: `libayatana-appindicator` / `libappindicator`
-- Designed as a "no webview / tray-only" use case from version 2 onward
-- Active maintenance and a large community
-- MIT / Apache-2.0 dual license — compatible with commercial use
+- Projetado para o caso de uso "sem webview / somente tray" a partir da versão 2
+- Manutenção ativa e comunidade grande
+- Licença dupla MIT / Apache-2.0 — compatível com uso comercial
 
-### Rejected options
+### Opções rejeitadas
 
-**Electron** was rejected due to the Chromium runtime making the binary >100 MB and consuming ~150 MB RAM for a trivial tray app.
+**Electron** foi rejeitado porque o runtime do Chromium torna o binário >100 MB
+e consome ~150 MB de RAM para um tray trivial.
 
-**Go + systray** is a reasonable alternative but the Go runtime adds overhead and the ecosystem for native UI integration is thinner than Tauri's.
+**Go + systray** é uma alternativa razoável, mas o runtime do Go adiciona
+overhead e o ecossistema para integração de UI nativa é mais limitado que o do Tauri.
 
-**Qt** requires either LGPL compliance or a commercial license, and C++ memory management increases long-term maintenance risk.
+**Qt** requer conformidade com LGPL ou licença comercial, e o gerenciamento de
+memória em C++ aumenta o risco de manutenção a longo prazo.
 
 ---
 
-## Consequences
+## Consequências
 
-- **Positive:** Small binary, low memory, full type safety, great cross-platform tray APIs
-- **Negative:** Rust has a steeper learning curve than TypeScript or Go
-- **Risk:** Tauri 2 is relatively new; API surface may change. Mitigated by pinning to semver `"2"` in `Cargo.toml`
+- **Positivo:** Binário pequeno, baixo uso de memória, type safety completa, ótimas APIs de tray multiplataforma
+- **Negativo:** Rust tem curva de aprendizado mais íngreme do que TypeScript ou Go
+- **Risco:** Tauri 2 é relativamente novo; a superfície da API pode mudar. Mitigado fixando em semver `"2"` no `Cargo.toml`

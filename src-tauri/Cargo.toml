@@ -25,7 +25,7 @@ local-ip-address = "0.6"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 # Async runtime (Tauri 2 ships its own tokio, but we need time + sync)
-tokio = { version = "1", features = ["rt", "time", "sync"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
 
 # Clipboard support
 arboard = "3"

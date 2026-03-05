@@ -1,59 +1,67 @@
-# ADR-003 — Tray Update Mechanism
+# ADR-003 — Mecanismo de Atualização do Tray
 
-**Date:** 2026-03-04
-**Status:** Accepted
-**Deciders:** Architecture team
-
----
-
-## Context
-
-The tray UI must reflect the current IP address. Three update surfaces exist:
-
-1. **Tooltip** — shown on hover; available on all platforms
-2. **Title** — text next to the icon; macOS-only via `NSStatusItem.button.title`
-3. **Menu items** — context menu displayed on click
-
-The challenge is propagating IP changes from the async background task to these three surfaces safely and efficiently.
-
-Alternatives evaluated:
-
-| Strategy | Description | Tradeoff |
-|----------|-------------|----------|
-| A — Store `MenuItem` handle in `Arc<Mutex<>>` | Keep a reference to each menu item; call `set_text()` on change | Requires locking across async boundaries; complex |
-| B — Rebuild full menu on every change | Re-create all `MenuItem` objects and call `tray.set_menu()` | Slightly wasteful but simple and safe |
-| C — Tauri event-driven update via `emit` | Emit a Tauri event and listen in a Rust handler | Adds indirection; events are designed for frontend↔backend, not for tray-only apps |
-| D — Store tray handle and update tooltip only | Only tooltip; no menu row for IP | Poorer UX — no visible IP in expanded menu |
+**Data:** 2026-03-04
+**Status:** Aceito
+**Decisores:** Time de Arquitetura
 
 ---
 
-## Decision
+## Contexto
 
-**Strategy B — Rebuild the full menu on every IP change.**
+A interface do tray deve refletir o endereço IP atual. Três superfícies de
+atualização existem:
+
+1. **Tooltip** — exibido ao passar o mouse; disponível em todas as plataformas
+2. **Título** — texto ao lado do ícone; somente macOS via `NSStatusItem.button.title`
+3. **Itens do menu** — menu de contexto exibido ao clicar
+
+O desafio é propagar mudanças de IP da task assíncrona em background para
+essas três superfícies de forma segura e eficiente.
+
+Alternativas avaliadas:
+
+| Estratégia | Descrição | Trade-off |
+|-----------|-----------|-----------|
+| A — Armazenar handle de `MenuItem` em `Arc<Mutex<>>` | Manter referência a cada item; chamar `set_text()` na mudança | Requer lock entre limites assíncronos; complexo |
+| B — Reconstruir menu completo a cada mudança | Recriar todos os objetos `MenuItem` e chamar `tray.set_menu()` | Levemente mais custoso, mas simples e seguro |
+| C — Atualização via evento Tauri com `emit` | Emitir evento Tauri e ouvir em handler Rust | Adiciona indireção; eventos são projetados para frontend↔backend, não para apps somente tray |
+| D — Armazenar handle do tray e atualizar só o tooltip | Apenas tooltip; sem linha de IP no menu expandido | UX inferior — IP não visível no menu expandido |
 
 ---
 
-## Rationale
+## Decisão
 
-- A menu with 6 items (IP display, separator, Refresh, Copy, separator, Quit) rebuilds in microseconds; there is no measurable performance impact
-- Avoids holding `MenuItem` handles across async task boundaries, eliminating the need for additional locking primitives
-- The code in `TrayManager::build_menu()` is a pure function (no shared mutable state) — easy to test and reason about
-- Strategy A would require storing `Arc<Mutex<MenuItem>>` in the app state, complicating the ownership model and the lifetime of Tauri handles
+**Estratégia B — Reconstruir o menu completo a cada mudança de IP.**
 
-### Platform-specific update strategy
+---
 
-| Platform | Tooltip | Title | Menu |
-|----------|---------|-------|------|
+## Justificativa
+
+- Um menu com 6 itens (display IP, separador, Refresh, Copiar, separador, Sair)
+  reconstrói em microssegundos; sem impacto mensurável de desempenho
+- Evita manter handles de `MenuItem` entre limites de tasks assíncronas,
+  eliminando a necessidade de primitivas de locking adicionais
+- O código em `TrayManager::build_menu()` é uma função pura (sem estado mutável
+  compartilhado) — fácil de testar e raciocinar
+- A Estratégia A exigiria armazenar `Arc<Mutex<MenuItem>>` no estado da app,
+  complicando o modelo de ownership e o lifetime dos handles do Tauri
+
+### Estratégia de atualização por plataforma
+
+| Plataforma | Tooltip | Título | Menu |
+|------------|---------|--------|------|
 | macOS | `tray.set_tooltip()` | `tray.set_title()` | `tray.set_menu()` |
 | Windows | `tray.set_tooltip()` | N/A | `tray.set_menu()` |
 | Linux | `tray.set_tooltip()` | N/A | `tray.set_menu()` |
 
-The macOS title branch is gated with `#[cfg(target_os = "macos")]` to avoid calling an unsupported API on other platforms.
+O branch do título no macOS é protegido por `#[cfg(target_os = "macos")]`
+para evitar chamar uma API não suportada em outras plataformas.
 
 ---
 
-## Consequences
+## Consequências
 
-- **Positive:** Simple, stateless, correct across all platforms, easy to extend
-- **Negative:** Creates short-lived menu object allocations every 30 seconds (negligible)
-- **Risk:** If Tauri 2 changes the `set_menu()` API signature, `TrayManager` is the single point of change
+- **Positivo:** Simples, sem estado, correto em todas as plataformas, fácil de estender
+- **Negativo:** Cria alocações de objetos de menu de vida curta a cada 30 segundos (negligível)
+- **Risco:** Se o Tauri 2 mudar a assinatura da API `set_menu()`, o `TrayManager`
+  é o único ponto de mudança

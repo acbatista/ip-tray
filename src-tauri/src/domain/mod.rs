@@ -1,7 +1,7 @@
-//! Domain layer — pure business logic with no framework dependencies.
+//! Camada de domínio — lógica de negócio pura sem dependências de framework.
 //!
-//! Contains value objects, entities, and domain errors that model the
-//! problem space (local network IP addresses and external API queries).
+//! Contém objetos de valor, entidades e erros de domínio que modelam
+//! o espaço do problema (endereços IP de rede local e consultas à API externa).
 
 pub mod consulta;
 pub mod error;
