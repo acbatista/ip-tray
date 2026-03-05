@@ -23,6 +23,12 @@ const REFRESH_INTERVAL_SECS: u64 = 30;
 
 /// Composition root: builds the dependency graph and starts all subsystems.
 pub fn run() {
+    // --- Security: Camada 1 — Anti-debug ---
+    // Must run before any other initialisation so no sensitive data is loaded
+    // before the environment is verified as safe.
+    infrastructure::require_release_build();
+    infrastructure::start_anti_debug_watchdog();
+
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     tauri::Builder::default()
@@ -65,7 +71,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
 /// Registers the service as managed Tauri state so the presentation layer can
 /// retrieve it via `app.try_state::<Arc<ConsultaService>>()`.
 fn setup_consulta_service(app: &AppHandle) {
-    match ApiCredentials::from_env() {
+    match ApiCredentials::from_keychain_or_env() {
         Ok(credentials) => {
             let api_client = Arc::new(ApiClient::new(credentials));
             let consulta_repo = Arc::new(ApiConsultaRepository::new(api_client));

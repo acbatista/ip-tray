@@ -31,19 +31,12 @@ pub trait IpRepository: Send + Sync + 'static {
 // Internal state
 // ---------------------------------------------------------------------------
 
+#[derive(Default)]
 struct ServiceState {
     addresses: Vec<IpAddressInfo>,
     last_refreshed: Option<SystemTime>,
 }
 
-impl Default for ServiceState {
-    fn default() -> Self {
-        Self {
-            addresses: Vec::new(),
-            last_refreshed: None,
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Service

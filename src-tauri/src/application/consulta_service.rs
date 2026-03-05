@@ -32,14 +32,9 @@ pub trait ConsultaRepository: Send + Sync + 'static {
 // Internal state
 // ---------------------------------------------------------------------------
 
+#[derive(Default)]
 struct ConsultaState {
     last_result: Option<ConsultaResult>,
-}
-
-impl Default for ConsultaState {
-    fn default() -> Self {
-        Self { last_result: None }
-    }
 }
 
 // ---------------------------------------------------------------------------

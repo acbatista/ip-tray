@@ -23,6 +23,7 @@
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use secrecy::{ExposeSecret, Secret};
 use tokio::sync::RwLock;
 
 use crate::domain::DomainError;
@@ -43,9 +44,15 @@ struct TokenResponse {
     expires_in: u64,
 }
 
+/// Token em cache protegido por [`Secret`].
+///
+/// Ao ser dropado (token expirado ou substituído por um novo), o campo
+/// `value` é automaticamente zerado na heap via [`zeroize::Zeroize`],
+/// minimizando a janela em que o token existe em memória RAM.
 struct CachedToken {
-    value: String,
-    /// Monotonic deadline after which the token must be refreshed.
+    /// Access token protegido — use `.expose_secret()` apenas no ponto de uso.
+    value: Secret<String>,
+    /// Deadline monotônico após o qual o token deve ser renovado.
     expires_at: Instant,
 }
 
@@ -85,13 +92,17 @@ impl ApiClient {
     // -----------------------------------------------------------------------
 
     /// Returns a valid bearer token, fetching a new one if necessary.
+    ///
+    /// The returned `String` é um clone temporário exposto do `Secret<String>`
+    /// interno. O chamador deve usá-lo imediatamente e deixar que saia de
+    /// escopo assim que a requisição HTTP for enviada.
     async fn bearer_token(&self) -> Result<String, DomainError> {
         // --- Fast path: token is cached and still valid (read lock only) ---
         {
             let guard = self.token.read().await;
             if let Some(ref cached) = *guard {
                 if cached.expires_at > Instant::now() {
-                    return Ok(cached.value.clone());
+                    return Ok(cached.value.expose_secret().clone());
                 }
             }
         }
@@ -102,7 +113,7 @@ impl ApiClient {
         // Double-check: another task might have refreshed while we waited.
         if let Some(ref cached) = *guard {
             if cached.expires_at > Instant::now() {
-                return Ok(cached.value.clone());
+                return Ok(cached.value.expose_secret().clone());
             }
         }
 
@@ -113,8 +124,8 @@ impl ApiClient {
             .post(self.credentials.token_url())
             .form(&[
                 ("grant_type", "client_credentials"),
-                ("client_id", &self.credentials.client_id),
-                ("client_secret", &self.credentials.client_secret),
+                ("client_id", self.credentials.client_id.as_str()),
+                ("client_secret", self.credentials.client_secret.expose_secret().as_str()),
             ])
             .send()
             .await
@@ -145,8 +156,10 @@ impl ApiClient {
             effective_lifetime,
         );
 
+        // O CachedToken anterior é dropado ao ser substituído:
+        // Secret<String>::zeroize() sobrescreve o token expirado na heap.
         *guard = Some(CachedToken {
-            value: token_resp.access_token.clone(),
+            value: Secret::new(token_resp.access_token.clone()),
             expires_at: Instant::now() + Duration::from_secs(effective_lifetime),
         });
 

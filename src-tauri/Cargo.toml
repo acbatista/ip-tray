@@ -37,6 +37,17 @@ thiserror = "2"
 log        = "0.4"
 env_logger = "0.11"
 
+# Security — Camada 2: zeroize secrets in memory on drop
+zeroize = { version = "1", features = ["derive"] }
+secrecy = { version = "0.8", features = ["alloc"] }
+
+# Security — Camada 2: OS Keychain (macOS Keychain / Windows Credential Manager / Linux libsecret)
+keyring = "3"
+
+[target.'cfg(unix)'.dependencies]
+# Security — Camada 1: syscalls for anti-debug detection (macOS sysctl, Linux /proc)
+libc = "0.2"
+
 [profile.release]
 opt-level     = "z"   # Optimize for binary size
 lto           = true
