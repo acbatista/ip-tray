@@ -1,0 +1,26 @@
+# Rust / Cargo
+target/
+Cargo.lock
+
+# Tauri build artifacts
+src-tauri/target/
+src-tauri/WixTools/
+gen/
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment
+.env
+.env.*
+
+# Logs
+*.log

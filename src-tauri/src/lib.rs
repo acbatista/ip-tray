@@ -1,0 +1,85 @@
+//! IPTray — application entry point and composition root.
+//!
+//! This module wires together all layers (domain, application, infrastructure,
+//! presentation) following the Dependency Inversion Principle: high-level
+//! modules depend on abstractions, not on concrete implementations.
+
+mod application;
+mod domain;
+mod infrastructure;
+mod presentation;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use tauri::{AppHandle, Manager};
+
+use application::IpService;
+use infrastructure::LocalNetworkRepository;
+use presentation::TrayManager;
+
+/// Application bootstrap interval — how often the IP is refreshed.
+const REFRESH_INTERVAL_SECS: u64 = 30;
+
+/// Composition root: builds the dependency graph and starts all subsystems.
+pub fn run() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+
+    tauri::Builder::default()
+        .setup(|app| {
+            setup(app.handle())?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("fatal: could not start IPTray");
+}
+
+/// Wires the dependency graph and starts the background refresh loop.
+fn setup(app: &AppHandle) -> tauri::Result<()> {
+    // --- Infrastructure ---
+    let repository = Arc::new(LocalNetworkRepository::new());
+
+    // --- Application ---
+    let service = IpService::new(repository);
+
+    // --- State registration (makes the service available to event handlers) ---
+    app.manage(service.clone());
+
+    // --- Presentation ---
+    TrayManager::build(app, service.clone())?;
+
+    // --- Background refresh task ---
+    start_refresh_task(app.clone(), service);
+
+    Ok(())
+}
+
+/// Spawns a background task that periodically fetches the local IP and
+/// propagates the result to the tray presentation layer.
+fn start_refresh_task(app: AppHandle, service: Arc<IpService>) {
+    tauri::async_runtime::spawn(async move {
+        // Perform an immediate refresh before the first scheduled tick.
+        refresh_and_update(&app, &service).await;
+
+        let mut interval = tokio::time::interval(Duration::from_secs(REFRESH_INTERVAL_SECS));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+        loop {
+            interval.tick().await;
+            refresh_and_update(&app, &service).await;
+        }
+    });
+}
+
+async fn refresh_and_update(app: &AppHandle, service: &Arc<IpService>) {
+    match service.refresh().await {
+        Ok(addresses) => {
+            log::debug!("IP refresh succeeded: {:?}", addresses);
+            TrayManager::update_display(app, &addresses);
+        }
+        Err(err) => {
+            log::warn!("IP refresh failed: {}", err);
+            TrayManager::update_display(app, &[]);
+        }
+    }
+}
