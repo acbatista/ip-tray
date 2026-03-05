@@ -14,10 +14,10 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
-    AppHandle,
+    AppHandle, Manager,
 };
 
-use crate::application::IpService;
+use crate::application::{ConsultaService, IpService};
 use crate::domain::IpAddressInfo;
 
 /// Tray icon identifier — used to look up the icon handle for updates.
@@ -29,6 +29,8 @@ const TRAY_ID: &str = "main";
 const ID_IP_DISPLAY: &str = "ip_display";
 const ID_REFRESH: &str = "refresh";
 const ID_COPY_IP: &str = "copy_ip";
+const ID_CONSULTAR: &str = "consultar_api";
+const ID_CONSULTA_RESULT: &str = "consulta_result";
 const ID_QUIT: &str = "quit";
 
 pub struct TrayManager;
@@ -84,6 +86,32 @@ impl TrayManager {
                     if let Some(addr) = service.get_primary_address().await {
                         Self::copy_to_clipboard(addr.to_string());
                     }
+                });
+            }
+            ID_CONSULTAR => {
+                let app = app.clone();
+                let ip_service = service.clone();
+                tauri::async_runtime::spawn(async move {
+                    // Retrieve the optional ConsultaService from managed state.
+                    let consulta_svc: tauri::State<'_, std::sync::Arc<ConsultaService>> =
+                        match app.try_state() {
+                            Some(s) => s,
+                            None => {
+                                log::warn!("Consulta API service is not configured.");
+                                return;
+                            }
+                        };
+
+                    // Rebuild menu immediately to show "Consultando..." label.
+                    let ips = ip_service.get_addresses().await;
+                    TrayManager::update_display(&app, &ips);
+
+                    // Execute the query (updates the display label internally).
+                    let _ = consulta_svc.inner().consultar().await;
+
+                    // Rebuild menu once more with the final result label.
+                    let ips = ip_service.get_addresses().await;
+                    TrayManager::update_display(&app, &ips);
                 });
             }
             _ => {}
@@ -149,7 +177,25 @@ impl TrayManager {
         let sep2 = PredefinedMenuItem::separator(app)?;
         let quit = MenuItem::with_id(app, ID_QUIT, "Quit", true, None::<&str>)?;
 
-        Menu::with_items(app, &[&ip_item, &sep1, &refresh, &copy, &sep2, &quit])
+        // Include consulta API items only when the service is configured.
+        if let Some(svc) = app.try_state::<std::sync::Arc<ConsultaService>>() {
+            let result_label = svc.inner().get_display_label();
+            let sep_api = PredefinedMenuItem::separator(app)?;
+            let consultar =
+                MenuItem::with_id(app, ID_CONSULTAR, "Consultar API", true, None::<&str>)?;
+            let result_item =
+                MenuItem::with_id(app, ID_CONSULTA_RESULT, &result_label, false, None::<&str>)?;
+
+            Menu::with_items(
+                app,
+                &[
+                    &ip_item, &sep1, &refresh, &copy, &sep_api, &consultar, &result_item, &sep2,
+                    &quit,
+                ],
+            )
+        } else {
+            Menu::with_items(app, &[&ip_item, &sep1, &refresh, &copy, &sep2, &quit])
+        }
     }
 
     /// Returns an owned `Image<'static>` for the tray icon.

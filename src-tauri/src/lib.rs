@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
-use application::IpService;
-use infrastructure::LocalNetworkRepository;
+use application::{ConsultaService, IpService};
+use infrastructure::{ApiClient, ApiConsultaRepository, ApiCredentials, LocalNetworkRepository};
 use presentation::TrayManager;
 
 /// Application bootstrap interval — how often the IP is refreshed.
@@ -36,14 +36,20 @@ pub fn run() {
 
 /// Wires the dependency graph and starts the background refresh loop.
 fn setup(app: &AppHandle) -> tauri::Result<()> {
-    // --- Infrastructure ---
+    // --- Infrastructure: local network ---
     let repository = Arc::new(LocalNetworkRepository::new());
 
-    // --- Application ---
+    // --- Application: IP service ---
     let service = IpService::new(repository);
 
     // --- State registration (makes the service available to event handlers) ---
     app.manage(service.clone());
+
+    // --- Infrastructure + Application: consulta API (optional) ---
+    // The feature is enabled only when the required environment variables are
+    // present.  Missing credentials are non-fatal: the app continues to work
+    // as a plain local-IP tray.
+    setup_consulta_service(app);
 
     // --- Presentation ---
     TrayManager::build(app, service.clone())?;
@@ -52,6 +58,29 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     start_refresh_task(app.clone(), service);
 
     Ok(())
+}
+
+/// Initialises the consulta API service if credentials are available.
+///
+/// Registers the service as managed Tauri state so the presentation layer can
+/// retrieve it via `app.try_state::<Arc<ConsultaService>>()`.
+fn setup_consulta_service(app: &AppHandle) {
+    match ApiCredentials::from_env() {
+        Ok(credentials) => {
+            let api_client = Arc::new(ApiClient::new(credentials));
+            let consulta_repo = Arc::new(ApiConsultaRepository::new(api_client));
+            let consulta_service = ConsultaService::new(consulta_repo);
+            app.manage(consulta_service);
+            log::info!("Consulta API service initialised — 'Consultar API' menu item enabled.");
+        }
+        Err(reason) => {
+            log::info!(
+                "Consulta API service disabled: {}. \
+                 Set CONSULTA_CLIENT_ID and CONSULTA_CLIENT_SECRET to enable it.",
+                reason
+            );
+        }
+    }
 }
 
 /// Spawns a background task that periodically fetches the local IP and
